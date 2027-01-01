@@ -1,0 +1,22 @@
+# docker compose up --build, then open http://127.0.0.1:5250
+# Optional, once: docker compose exec app npm run zips. Then a ZIP code alone is enough to place a system. See README.md.
+services:
+  app:
+    build: .
+    ports: ["127.0.0.1:${PORT:-5250}:8080"]
+    environment:
+      APP_URL: ${APP_URL:-http://127.0.0.1:${PORT:-5250}}
+      AUTH_SECRET: ${AUTH_SECRET:-}
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      CONTACT_EMAIL: ${CONTACT_EMAIL:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      STRIPE_PRICE_VAN: ${STRIPE_PRICE_VAN:-}
+      STRIPE_PRICE_CREW: ${STRIPE_PRICE_CREW:-}
+      STRIPE_PRICE_YARD: ${STRIPE_PRICE_YARD:-}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+    volumes: ["data:/data"]
+    restart: unless-stopped
+volumes:
+  data:
