@@ -25,7 +25,7 @@ export function WriteUp({ id, cause, found, fixed, today }: { id: string; cause:
     <Form button="Save what was found" action={async (v) => { await send(`/api/visits/${id}`, { state: "done", cause: v.cause, found: v.found, fixed_on: v.fixed || null }, "PATCH"); window.location.reload(); }}>
       <Pick label="What was it?" name="cause" first={cause} hint="This replaces our guess."><option value="">Choose</option>{CAUSES.map((c) => <option key={c}>{c}</option>)}</Pick>
       <Area label="What you saw, measured and did" name="found" maxLength={4000} rows={5} defaultValue={found} />
-      <Field label="Working again since" name="fixed" type="date" max={today} required={false} defaultValue={fixed} hint="Leave it empty if it isn't repaired. With a date, we check whether the output came back." />
+      <Field label="Working again since" name="fixed" type="date" max={fixed > today ? fixed : today} required={false} defaultValue={fixed} hint="Leave it empty if it isn't repaired. With a date, we check whether the output came back." />
     </Form>
   );
 }

@@ -29,7 +29,7 @@ The folder was copied without build output, installed from the lock file and run
 |---|---|
 | Dependency audit | 0 known problems |
 | Types | no errors |
-| Unit and API tests | 105 of 105 pass |
+| Unit and API tests | 107 of 107 pass |
 | Browser tests, laptop and phone at 360 px, with accessibility checks | 20 of 20 pass |
 | Lighthouse, home on a phone | 99 performance in the last check, 100 for the rest |
 | Lighthouse, home on a laptop | 100 for all in the last check |

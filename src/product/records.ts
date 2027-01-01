@@ -142,11 +142,12 @@ const jobFields = { state: z.enum(STATES), why: Text(1000), visit_on: Day.nullab
 export const JobShape = z.object({ site: z.string().min(1), state: jobFields.state, why: jobFields.why.default(""), visit_on: jobFields.visit_on.default(null), visitor: jobFields.visitor.default("") });
 export const JobChange = z.object(jobFields).partial();
 export const jobs = (ws: Pick<Where, "data">) => ws.data.list<JobRow>("job", { desc: true, limit: 10000 });
-function checkJob(ws: Where, j: { state: string; why: string; visit_on: string | null; cause: string; found: string; fixed_on: string | null }) {
+function checkJob(ws: Where, j: { state: string; why: string; visit_on: string | null; cause: string; found: string; fixed_on: string | null }, was: string | null = null) {
   if (j.state === "visit" && !j.visit_on) throw new Oops(400, "Choose the day of the visit.");
   if (j.state === "explained" && !j.why) throw new Oops(400, "Write down why this is no fault, so the next person knows.");
   if (j.state === "done" && !j.cause) throw new Oops(400, "Choose what was found.");
-  if (j.fixed_on && j.fixed_on > today(ws)) throw new Oops(400, "The repair can't be in the future.");
+  // A day that is saved already is not checked again: after a move to a zone further west it can still be to come.
+  if (j.fixed_on && j.fixed_on !== was && j.fixed_on > today(ws)) throw new Oops(400, "The repair can't be in the future.");
 }
 export function addJob(ws: Where, v: z.infer<typeof JobShape>, seen: object, since: string): JobRow {
   ws.data.get("site", v.site, "That system");
@@ -156,7 +157,7 @@ export function addJob(ws: Where, v: z.infer<typeof JobShape>, seen: object, sin
   return ws.data.insert<JobRow>("job", { ...row, since, seen });
 }
 export function changeJob(ws: Who, id: string, v: z.infer<typeof JobChange>): JobRow {
-  const old = ws.data.get<JobRow>("job", id, "That visit"); checkJob(ws, { ...old, ...v } as JobRow); assertPhotosStay(ws, old, v.photos);
+  const old = ws.data.get<JobRow>("job", id, "That visit"); checkJob(ws, { ...old, ...v } as JobRow, old.fixed_on); assertPhotosStay(ws, old, v.photos);
   for (const p of v.photos ?? []) if (!/^image\//.test(getFile(ws.id, p).type)) throw new Oops(400, "Add photos only: JPEG, PNG or WebP.");
   ws.data.update<JobRow>("job", id, { ...v, ...(v.state === "done" && old.state !== "done" ? { closed_by: ws.userName } : {}) }, "That visit");
   return ws.data.get<JobRow>("job", id); // read again, with the mark that the database sets
