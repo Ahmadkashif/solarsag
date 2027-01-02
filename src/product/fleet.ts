@@ -4,6 +4,7 @@ import { lowAround } from "../engine/around.ts";
 import { type Lost, lost } from "../engine/lost.ts";
 import { type Odd, oddParts } from "../engine/parts.ts";
 import { type Guess, reason, type Reason } from "../engine/reason.ts";
+import { SIZE, type Sized, sized, type Uneven, unevenParts } from "../engine/size.ts";
 import { limitOn, look, type Look, type State } from "../engine/watch.ts";
 import { db } from "../server/db.ts";
 import { dayOf, today } from "../server/zone.ts";
@@ -36,13 +37,16 @@ export function wholeOf(parts: Map<string, Series>): Series | null {
   return { first, last, peak: Array(last - first + 1).fill(null), kwh: Array.from({ length: last - first + 1 }, (_, i) => { let s = 0; for (const p of all) { const v = p.kwh[first + i - p.first]; if (v === null || v === undefined) return null; s += v; } return s; }) };
 }
 
-export type Standing = State | "old" | "empty";
+/** "weak": normal against its own past, but far below what its size should give. */
+export type Standing = State | "weak" | "old" | "empty";
+/** Figures older than this say nothing about today. A month between uploads is ordinary. */
+export const OLD = 35;
 /** Where a system belongs on the list. */
-export type Group = "decide" | "planned" | "area" | "checking" | "explained" | "nodata" | "learning" | "fine";
+export type Group = "decide" | "ask" | "planned" | "area" | "checking" | "explained" | "nodata" | "learning" | "fine";
 export type Back = { level: number; days: number; ok: boolean | null };
 export type Stand = {
   site: SiteRow; state: Standing; group: Group; end: number; basis: Basis; near: string[]; /** Neighbors that are low too, if many are: the loss may be larger than shown. */ lowNear: number; level: number; limit: number; since: number | null; over: number;
-  lost: Lost | null; /** Of the last 30 days. */ month: Lost | null; rate: number; guess: Guess | null; reason: Reason | "inverter" | "no output" | null; odd: Odd[]; parts: string[];
+  lost: Lost | null; /** Of the last 30 days. */ month: Lost | null; rate: number; guess: Guess | null; reason: Reason | "inverter" | "no output" | "size" | null; /** Parts that lost share, and parts far below their twins. */ odd: (Odd & { twin?: boolean })[]; /** Parts a good deal below their twins. Worth one question. */ uneven: Uneven[]; size: Sized | null; /** Its last figures are older than five weeks. */ stale: boolean; parts: string[];
   /** Silent days: "zero" when the export has rows that say 0, "blank" when it has no figures. */ quiet: "zero" | "blank" | null;
   /** Today where this firm works. */ today: string;
   job: JobRow | null; back: Back | null; /** 26 weeks of made against normal; null when unknown. */ weeks: (number | null)[]; ready: string | null; grown: string[];
@@ -79,40 +83,49 @@ export function fleet(ws: Pick<Where, "id" | "data">): Fleet {
   const list = sites(ws), firm = firmOf(ws), { tracks, parts, end: top, version } = compute(ws, list), all = jobs(ws), stands: Stand[] = [], now = today(ws), names = new Map(list.map((s) => [s.id, s.name])), every = [...tracks.values()], order = every.map((t) => t.unit.id);
   for (const site of list) {
     const own = parts.get(site.id) ?? new Map<string, Series>(), t = tracks.get(site.id), mine = all.filter((j) => j.site_id === site.id), rate = site.rate ?? firm.rate, named = [...own.keys()].filter(Boolean).sort();
-    const none = { site, today: now, basis: "alone" as Basis, near: [], lowNear: 0, level: NaN, limit: NaN, since: null, over: 0, lost: null, month: null, rate, guess: null, reason: null, odd: [], parts: named, quiet: null, back: null, weeks: [], ready: null, grown: [] };
+    const none = { site, today: now, basis: "alone" as Basis, near: [], lowNear: 0, level: NaN, limit: NaN, since: null, over: 0, lost: null, month: null, rate, guess: null, reason: null, odd: [], uneven: [], size: null, stale: false, parts: named, quiet: null, back: null, weeks: [], ready: null, grown: [] };
     const open = mine.find((j) => j.state === "visit" || j.state === "waiting") ?? null;
     if (!t || top === null) { stands.push({ ...none, state: "empty", group: open ? "planned" : "nodata", end: 0, job: open }); continue; }
-    const end = Math.min(top, wholeOf(own)!.last), k = end - t.from, l = standOf(t, end), late = top - end > 14, state: Standing = late ? "old" : l.state;
-    const down = state === "low" || state === "silent", since = down ? l.since : l.state === "area" ? l.since : null;
-    const lose = down && since !== null ? lost(t, since, end) : null, month = down && since !== null ? lost(t, Math.max(since, end - 29), end) : null;
-    const odd = named.length > 1 ? oddOf(own, end) : [], guess = state === "low" && since !== null ? reason(t, since, end, l.over) : null;
+    const end = Math.min(top, wholeOf(own)!.last), k = end - t.from, own0 = standOf(t, end), stale = num(now) - end > OLD, late = stale || top - end > 14, size = sized(t, end);
+    const weak = size.tier === "flag" && ["fine", "learning", "unsure"].includes(own0.state), l: Look = weak ? { ...own0, level: size.level, since: size.since } : own0;
+    // What was low when the figures stopped is still open. What was fine then is not known to be fine now.
+    const state: Standing = weak ? "weak" : late && !(stale && ["low", "silent"].includes(l.state)) ? "old" : l.state, x = weak ? size.track : t, drift = weak ? SIZE.drift : undefined;
+    const down = state === "low" || state === "silent" || state === "weak", since = down ? l.since : l.state === "area" ? l.since : null;
+    const lose = down && since !== null ? lost(x, since, end, drift) : null, month = down && since !== null ? lost(x, Math.max(since, end - 29), end, drift) : null;
+    const { odd, uneven } = named.length > 1 ? oddOf(own, end) : { odd: [], uneven: [] }, guess = since !== null && (state === "low" || (weak && !size.born)) ? reason(x, since, end, l.over) : null;
+    // A small gap between parts is explained when the whole roof gives what its size should.
+    const ask = !down && !odd.length && (size.tier === "ask" || (uneven.length > 0 && !(size.by === "neighbors" && size.level >= 0.92)));
     const quiet = state === "silent" ? (Array.from({ length: 3 }, (_, i) => t.made[k - i]!).some((x) => x >= 0) ? "zero" as const : "blank" as const) : null;
-    const weeks = Array.from({ length: 26 }, (_, i) => { const at = k - (25 - i) * 7; const v = at < 7 ? NaN : levelOf(t, at, 7); return Number.isFinite(v) && t.from + at >= t.ready - 30 ? Math.min(1.4, v) : null; });
+    const weeks = Array.from({ length: 26 }, (_, i) => { const at = k - (25 - i) * 7; const v = at < 7 ? NaN : levelOf(x, at, 7); return Number.isFinite(v) && t.from + at >= x.ready - 30 ? Math.min(1.4, v) : null; });
     let job: JobRow | null = open, back: Back | null = null;
     if (!job) {
       const last = mine[0] ?? null;
-      if (last?.state === "explained" && (down || odd.length)) {
-        const seen = JSON.parse(last.seen) as { level?: number; day?: string }, said = num(seen.day ?? dayOf(ws, last.created_at));
+      if (last?.state === "explained" && (down || odd.length || ask)) {
+        const seen = JSON.parse(last.seen) as { level?: number; day?: string; size?: number | null; state?: string }, said = num(seen.day ?? dayOf(ws, last.created_at));
         // It stays explained until it falls clearly further, or a new drop begins later.
-        if ((since === null || since <= said + 3) && !(state === "low" && typeof seen.level === "number" && l.level < seen.level - 0.12) && !(state === "silent" && seen.level !== 0)) job = last;
+        if ((since === null || since <= said + 3) && !(state === "low" && typeof seen.level === "number" && l.level < seen.level - 0.12) && !(weak && l.level < Math.min(seen.size ?? 1, seen.level ?? 1) - 0.12) && !(state === "low" && seen.state === "weak") && !(state === "silent" && seen.level !== 0)) job = last;
       } else if (last?.state === "done" && last.fixed_on) {
         const fixed = num(last.fixed_on), n = end - fixed, fresh = since !== null && since > fixed + 3;
         if (!fresh && n <= 90) {
-          const need = t.basis === "alone" ? 30 : 7, level = n >= need ? levelOf(t, k, Math.min(21, n), fixed - t.from) : NaN;
-          back = { level, days: Math.max(0, n), ok: Number.isNaN(level) ? null : level >= 1 - limitOn(t, k) * 0.7 }; job = last;
+          const was = (JSON.parse(last.seen) as { state?: string }).state === "weak", y = was ? size.track : t, need = y.basis === "alone" ? 30 : 7, level = n >= need ? levelOf(y, k, Math.min(21, n), fixed - t.from) : NaN;
+          back = { level, days: Math.max(0, n), ok: Number.isNaN(level) ? null : level >= (was ? SIZE.ask[y.basis] : 1 - limitOn(t, k) * 0.7) }; job = last;
         }
       }
     }
-    const group: Group = open ? "planned" : job?.state === "explained" ? "explained" : back && back.ok !== false ? (down || back.ok === null ? "checking" : "fine") : state === "area" ? "area" : down || odd.length || back?.ok === false ? "decide" : state === "old" ? "nodata" : state === "learning" || state === "unsure" ? "learning" : "fine";
-    stands.push({ ...none, state, group, end, basis: t.basis, near: t.near.map((i) => names.get(order[i]!) ?? "").filter(Boolean), lowNear: lose?.days ? lowAround(every, t, end) : 0, level: state === "silent" ? 0 : l.level, limit: l.limit, since, over: l.over, lost: lose, month, guess, odd, quiet, job, back, weeks,
-      reason: state === "silent" ? "no output" : odd.length ? "inverter" : guess?.reason ?? null, ready: Number.isFinite(t.ready) ? iso(t.ready) : null, grown: t.starts.slice(1).map(iso) });
+    const group: Group = open ? "planned" : job?.state === "explained" ? "explained" : back && back.ok !== false ? (down || back.ok === null ? "checking" : "fine") : state === "area" && !stale ? "area" : down || odd.length || back?.ok === false ? "decide" : state === "old" ? "nodata" : ask && !late ? "ask" : state === "learning" || state === "unsure" ? "learning" : "fine";
+    stands.push({ ...none, state, group, end, basis: x.basis, near: t.near.map((i) => names.get(order[i]!) ?? "").filter(Boolean), lowNear: lose?.days ? lowAround(every, t, end) : 0, level: state === "silent" ? 0 : l.level, limit: l.limit, since, over: l.over, lost: lose, month, guess, odd, uneven: ask ? uneven : [], size, stale, quiet, job, back, weeks,
+      reason: state === "silent" ? "no output" : odd.length ? "inverter" : weak && size.born ? "size" : guess?.reason ?? null, ready: Number.isFinite(t.ready) ? iso(t.ready) : null, grown: t.starts.slice(1).map(iso) });
   }
   return { end: top, stands, tracks, parts, version };
 }
 
-function oddOf(own: Map<string, Series>, end: number): Odd[] {
-  const list = [...own].filter(([p]) => p), first = Math.min(...list.map(([, s]) => s.first)), n = end - first + 1; if (n < 60) return [];
-  return oddParts(list.map(([name, s]) => ({ name, kwh: Array.from({ length: n }, (_, i) => s.kwh[first + i - s.first] ?? null) })), n - 1).map((o) => ({ ...o, since: first + o.since }));
+const TWINS_FROM = 14;
+function oddOf(own: Map<string, Series>, end: number): { odd: Stand["odd"]; uneven: Uneven[] } {
+  const list = [...own].filter(([p]) => p), first = Math.min(...list.map(([, s]) => s.first)), n = end - first + 1; if (n < TWINS_FROM) return { odd: [], uneven: [] };
+  const parts = list.map(([name, s]) => ({ name, kwh: Array.from({ length: n }, (_, i) => s.kwh[first + i - s.first] ?? null) })), low = unevenParts(parts, n - 1), never = new Set(low.filter((u) => u.dead).map((u) => u.name));
+  // A part that never worked can't be measured against its own past, and must not hide the others.
+  const fell = n < 60 ? [] : (oddParts(parts, n - 1).length ? oddParts(parts, n - 1) : oddParts(parts.filter((p) => !never.has(p.name)), n - 1)), named = new Set(fell.map((o) => o.name)), day = <T extends { since: number }>(o: T) => ({ ...o, since: first + o.since });
+  return { odd: [...fell, ...low.filter((u) => u.tier === "flag" && !named.has(u.name)).map(({ name, ratio, since, dead }) => ({ name, ratio, since, dead, twin: true }))].map(day), uneven: low.filter((u) => u.tier === "ask" && !named.has(u.name)).map(day) };
 }
 export const dollars = (l: { low: number; high: number }, rate: number) => ({ low: l.low * rate / 1000, high: l.high * rate / 1000 });
 
@@ -128,17 +141,17 @@ export function story(t: Track, end: number, weeks = 60): { day: string; made: n
 }
 
 /** What a job or a claim keeps of the moment it was made. */
-export const seenOf = (s: Stand) => ({ day: iso(s.end), state: s.state, level: Number.isFinite(s.level) ? Math.round(s.level * 1000) / 1000 : null, basis: s.basis, near: s.near.length, lost: s.lost && { low: s.lost.low, high: s.lost.high, days: s.lost.days, made: s.lost.made, normal: s.lost.normal }, reason: s.reason, other: s.guess?.other ?? null, odd: s.odd.map((o) => ({ name: o.name, ratio: o.ratio, since: iso(o.since), dead: o.dead })) });
+export const seenOf = (s: Stand) => ({ day: iso(s.end), state: s.state, level: Number.isFinite(s.level) ? Math.round(s.level * 1000) / 1000 : null, basis: s.basis, near: s.near.length, lost: s.lost && { low: s.lost.low, high: s.lost.high, days: s.lost.days, made: s.lost.made, normal: s.lost.normal }, reason: s.reason, size: s.size && s.size.tier !== "none" ? Math.round(s.size.level * 1000) / 1000 : null, by: s.size?.by ?? null, other: s.guess?.other ?? null, odd: s.odd.map((o) => ({ name: o.name, ratio: o.ratio, since: iso(o.since), dead: o.dead, twin: o.twin })) });
 export type Seen = ReturnType<typeof seenOf>;
 /** Measured facts only. No guess at a cause goes in here. */
 export function claimFacts(s: Stand, tracks: Fleet["tracks"], firm: string, job: JobRow | null = null) {
-  const t = tracks.get(s.site.id)!;
+  const seen0 = job ? (JSON.parse(job.seen) as Seen) : null, bySize = job ? seen0?.state === "weak" : s.state === "weak", t = bySize && s.size ? s.size.track : tracks.get(s.site.id)!;
   // After a repair the claim speaks of the time before it.
-  const from = job?.since ? num(job.since) : s.since, to = job?.fixed_on ? Math.min(s.end, num(job.fixed_on) - 1) : s.end, l = from !== null && to >= from ? lost(t, from, to) : null, seen = job ? (JSON.parse(job.seen) as Seen) : null;
+  const from = job?.since ? num(job.since) : s.since, to = job?.fixed_on ? Math.min(s.end, num(job.fixed_on) - 1) : s.end, l = from !== null && to >= from ? lost(t, from, to, bySize ? SIZE.drift : undefined) : null, seen = job ? (JSON.parse(job.seen) as Seen) : null;
   return {
-    firm, name: s.site.name, place: s.site.place, zip: s.site.zip, kw: s.site.kw, equipment: s.site.equipment, installed: s.site.installed, day: iso(to), repaired: job?.fixed_on ?? null, basis: s.basis, near: s.near.length, lowNear: l?.days ? lowAround([...tracks.values()], t, to) : 0,
+    firm, name: s.site.name, place: s.site.place, zip: s.site.zip, kw: s.site.kw, equipment: s.site.equipment, installed: s.site.installed, day: iso(to), repaired: job?.fixed_on ?? null, bySize, basis: t.basis, near: s.near.length, lowNear: l?.days ? lowAround([...tracks.values()], t, to) : 0,
     since: from === null ? null : iso(from), lost: l && { low: l.low, high: l.high, days: l.days, made: l.made, normal: l.normal }, blankDays: from === null ? 0 : Math.max(0, to - from + 1 - (l?.days ?? 0)),
-    odd: s.odd.length ? s.odd.map((o) => ({ name: o.name, ratio: o.ratio, since: iso(o.since), dead: o.dead })) : seen?.odd ?? [],
+    odd: s.odd.length ? s.odd.map((o) => ({ name: o.name, ratio: o.ratio, since: iso(o.since), dead: o.dead, twin: o.twin })) : seen?.odd ?? [],
     months: monthsOf(t, s.end),
   };
 }

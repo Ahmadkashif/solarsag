@@ -40,7 +40,23 @@ The folder was copied without build output, installed from the lock file and run
 | The sample | Built as if on ten different days through 2027. It came out complete each time |
 | Docker | builds, answers its health check, opens the sample, and reads a saved file of ZIP code areas |
 
+## Fixed on January 2, 2027
+- **Weak from the first day.** A roof that was half from its first day, or broke in its first year, read as fine, because it was compared only with its own past. It is now also compared with its size and its neighbors from the first days on. Clear gaps are flagged, smaller ones are asked once under "Check once".
+- **A dead inverter beside a working one** read as "no clear change" when it never worked. Each inverter is now compared with its usual share and its twins.
+- **Old figures read as fine today.** With no figures for more than 35 days a system is listed under "No newer figures", and never under fine. From the eighth day on the headline names the day it speaks of.
+- Flags on the same untouched records went from 19 to 22 for 100 systems in a year. Old and new numbers are in `docs/MEASUREMENTS.md`.
+- Proof: `tests/api/size.test.ts` and the browser test "roofs that were weak from the first day". Each was seen to fail first.
+
+| Check | Result |
+|---|---|
+| Types | no errors |
+| Unit and API tests | 114 of 114 pass |
+| Browser tests, laptop and phone at 360 px, with accessibility checks | 22 of 22 pass |
+
+Docker, Lighthouse and the clean copy were not run again.
+
 ## Limits
+- **The comparison by size needs the right size.** A wrong panel size looks like a weak roof. Without three neighbors a roof at 60% from its first day is mostly asked about, not flagged.
 - **No real portal export has been tried.** The reader is built for the usual shapes of such files and tested on exports we made up. A person checks the columns and names before anything counts.
 - **No labeled faults.** The results come from made-up faults laid over real records.
 - **Most small losses are missed**: about four of five losses of 10% of the array, and most slow ageing.

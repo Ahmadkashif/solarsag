@@ -97,7 +97,7 @@ test("a zip with hourly power, day-first dates, two inverters and a roof without
   await page.getByLabel(/^Dates such as/).selectOption("dmy");
   await expect(page.getByText("Rows are 60 minutes apart")).toBeVisible(); await expect(page.getByLabel(/^Name of the inverter or string, for Elm inverter B/)).toHaveValue("Inverter B"); await checkPage(page); await send(page);
   await page.goto("/app/systems"); await page.getByRole("link", { name: "Elm" }).click(); await page.waitForURL("**/systems/*");
-  await expect(page.getByRole("rowheader", { name: "Inverter B" })).toBeVisible(); await expect(page.getByText(/Still learning/)).toBeVisible(); await checkPage(page);
+  await expect(page.getByRole("rowheader", { name: "Inverter B" })).toBeVisible(); await expect(page.getByRole("row", { name: /Inverter B/ })).toContainText("Nothing, since"); await checkPage(page);
   // A pasted export, in which one roof's cells are empty for a week.
   await page.goto("/app/uploads"); await page.getByText("Paste rows instead").click(); await page.getByLabel("Rows with their headings").fill(exportOf({ Fir: after(7, null), Ash: same, Oak: same }, 800));
   await page.getByRole("button", { name: "Read these rows" }).click(); await expect(page.getByText(/7 daily figures missing, which is not the same as zero/)).toBeVisible(); await send(page);
@@ -215,4 +215,33 @@ test("every public page is accessible and fits the screen", async ({ page }) => 
   const html = await lost.text();
   expect(html).toContain("<title>Page not found</title>");
   expect(html).not.toContain("SolarSag");
+});
+
+test("roofs that were weak from the first day, one question, and figures that are old", async ({ page }, info) => {
+  test.setTimeout(240_000);
+  const errors = watch(page), pic = async (name: string) => { if (process.env.PICS) await page.screenshot({ path: `${process.env.PICS}/${info.project.name}-${name}.png`, fullPage: true }); };
+  await signUp(page, "Owner", "Third Solar");
+  await page.goto("/app/systems/import"); await page.getByLabel("Rows with their headings").fill(["Customer\tZIP\tkW\tTilt\tDirection", ...["Elm", "Yew", "Ivy", "Bay", "Fir", "Ash", "Oak"].map((n) => `${n}\t00001\t6\t20\tS`)].join("\n"));
+  await page.getByRole("button", { name: "Read these rows" }).click(); await page.getByLabel("ZIP code 00001").fill("37.9, -100.9"); await page.getByRole("button", { name: "Add 7 systems" }).click(); await page.waitForURL("**/app/systems");
+  const half = (y: number) => y / 2, houses = { Elm: half, Yew: (y: number, back: number) => (1100 - back > 240 ? y / 2 : y), "Ivy inverter A": half, "Ivy inverter B": () => 0, Bay: (y: number) => y * 0.75, Fir: same, Ash: same, Oak: same };
+  await read(page, csv("all.csv", exportOf(houses))); await send(page);
+  await page.goto("/app"); await expect(page.getByRole("heading", { name: "3 systems need a decision" })).toBeVisible();
+  await expect(page.locator(".roof", { hasText: "Elm" })).toContainText(/Makes (49|50|51)% of what its neighbors make for each kW, since its first figures/);
+  await expect(page.locator(".roof", { hasText: "Ivy" })).toContainText(/Inverter B gives nothing/i);
+  await expect(page.getByText(/^Check once/).first()).toBeVisible(); await expect(page.getByText(/Steady, but it makes only 7\d% of what its neighbors make/)).toBeVisible(); await checkPage(page); await pic("weak-list");
+  await page.getByRole("link", { name: "Elm" }).click(); await page.waitForURL("**/systems/*");
+  await expect(page.getByText("Is 6 kW the right size?")).toBeVisible(); await expect(page.getByRole("heading", { name: /a part that never worked, or a wrong size in the record/ })).toBeVisible(); await checkPage(page); await pic("weak-elm");
+  await page.goto("/app"); await page.getByRole("link", { name: "Yew" }).click(); await page.waitForURL("**/systems/*"); await expect(page.getByRole("heading", { name: "Most likely: part of the array is out" })).toBeVisible(); await checkPage(page); await pic("weak-yew");
+  await page.goto("/app"); await page.getByRole("link", { name: "Ivy" }).click(); await page.waitForURL("**/systems/*"); await expect(page.getByRole("row", { name: /Inverter B/i })).toContainText(/Nothing, since/); await expect(page.getByText(/Began about \w+ \d+, 202\d/)).toBeVisible(); await expect(page.getByText(/If this one has fewer panels/)).toHaveCount(0); await checkPage(page); await pic("weak-ivy");
+  // The question is settled once, and then it is quiet.
+  await page.goto("/app"); await page.getByRole("link", { name: "Bay" }).click(); await page.waitForURL("**/systems/*"); await expect(page.getByRole("heading", { name: "Check this once" })).toBeVisible(); await checkPage(page); await pic("ask-bay");
+  await page.getByLabel("Why is it no fault?").fill("It faces east."); await page.getByRole("button", { name: "Mark as explained" }).click(); await expect(page.getByRole("heading", { name: "What was decided" })).toBeVisible();
+  await page.goto("/app"); await expect(page.getByText(/Steady, but it makes only/)).toHaveCount(0);
+
+  // Another firm's last export is four months old.
+  await openMenu(page); await page.context().clearCookies(); await signUp(page, "Other", "Fourth Solar"); await addList(page);
+  await read(page, csv("old.csv", exportOf({ Elm: same, Fir: same, Ash: same, Oak: same }, 1100, end - 120))); await send(page);
+  await page.goto("/app"); await expect(page.getByRole("heading", { name: /^The figures stop on / })).toBeVisible(); await expect(page.getByText("These figures are 121 days old.")).toBeVisible(); await expect(page.getByText(/Nothing needs a decision|Making what they should: [1-9]/)).toHaveCount(0); await checkPage(page); await pic("old-list");
+  await page.getByRole("link", { name: "Fir", exact: true }).first().click(); await page.waitForURL("**/systems/*"); await expect(page.getByText(/Nobody can tell how it stands today/)).toBeVisible(); await checkPage(page); await pic("old-fir");
+  expect(errors.filter((e) => !/400/.test(e))).toEqual([]);
 });
