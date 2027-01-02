@@ -19,7 +19,10 @@ const Q: [string, [string, React.ReactNode][]][] = [
     ["Why is the loss a range?", <>Nobody measured what the roof would have made. In our test the range held the true loss about nine times in ten for clear faults, and less often for small or slow ones.</>],
     ["What if many roofs break at once?", <>After hail, for example. The neighbors then look like dull weather, so a drop is found later and the loss comes out too small. When more than a third of the neighbors are low too, the system page and the draft claim say so.</>],
     ["I added panels", <>Output that jumps up is taken as a bigger system. It learns again for about three months, and won&apos;t flag a drop in that time, except a full stop. Change the panel size too.</>],
-    ["Why does a new system say “still learning”?", <>Normal comes from a year of its own figures. Until then only a full stop can be seen.</>],
+    ["Why does a new system say “still learning”?", <>Normal comes from a year of its own figures. Until then it is held against its neighbors only: a full stop is seen, and an output that is far too low for its size.</>],
+    ["What does “check once” mean?", <>The roof is steady, but it makes less than 85% of what its neighbors make for each kW, or one inverter gives less than its twin. Often there is a reason: another direction, shade, or a wrong size in the list. Settle it once and it stays quiet.</>],
+    ["What if a roof was weak from the first day?", <>Its own past then looks normal. So each roof is also held against its size: against the output for each kW of its neighbors, or a clear day by design if it has none. Below 65% of its neighbors it needs a decision. With one or two neighbors, or none, the line is 55%. Check that the size in kW is right.</>],
+    ["Why does it say that my figures are old?", <>Figures older than five weeks can&apos;t show how a roof stands today. Roofs that were fine then move to “No newer figures”. Roofs that were low stay on the list.</>],
   ]],
   ["Visits and claims", [
     ["Is the likely reason reliable?", <>It is a first guess from the shape of the drop. It is good for stops, and right about five to nine times in ten for other clear faults. Slow slides are the hardest. Always check on site.</>],

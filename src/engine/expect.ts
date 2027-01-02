@@ -35,6 +35,8 @@ export type Track = {
   made: Float64Array;
   /** What the neighbours managed that day against their own good days: 1 is a good clear day. NaN when unknown. */
   weather: Float64Array;
+  /** What the neighbors made that day against a cloudless day by design: output for their size. Neighbors that are clearly weaker than the better ones are left out, or several weak roofs in one town would hide each other. NaN when unknown. */
+  peers: Float64Array;
   /** Normal output of this system for that day and that weather. NaN when unknown. */
   expected: Float64Array;
   /** Days on which this system was started or changed in size. The last one that matters is used to learn from. */
@@ -97,19 +99,22 @@ export function trackFleet(units: Unit[], to: number, near = neighbours(units)):
     }
     return out;
   });
+  // The good days of each system's last year against the design. Only for the comparison by size.
+  const good = raw.map(({ clear, made }) => { const r: number[] = []; for (let k = n - 1; k >= 0 && r.length < 365; k--) if (made[k]! > 0.02 * clear[k]!) r.push(made[k]! / clear[k]!); return r.length >= 20 ? quantile(r, 0.9) : NaN; });
   return units.map((unit, i) => {
-    const weather = new Float64Array(n).fill(NaN), list = near[i]!;
+    const weather = new Float64Array(n).fill(NaN), peers = new Float64Array(n).fill(NaN), list = near[i]!, tops = list.map((j) => good[j]!).filter((x) => x > 0), least = tops.length >= 3 ? 0.65 * quantile(tops, 0.75) : 0;
     // Only days on which this system reported too say how many neighbours it really has.
     let both = 0, three = 0, one = 0; const heard = list.map(() => 0);
     if (list.length) for (let k = 0; k < n; k++) {
-      const w: number[] = [], mine = raw[i]!.made[k]! >= 0; if (mine) both++;
-      list.forEach((j, at) => { const x = own[j]![k]!; if (!Number.isNaN(x)) { w.push(x); if (mine) heard[at]!++; } });
+      const w: number[] = [], p: number[] = [], mine = raw[i]!.made[k]! >= 0; if (mine) both++;
+      list.forEach((j, at) => { const x = own[j]![k]!; if (!Number.isNaN(x)) { w.push(x); if (mine) heard[at]!++; } const y = raw[j]!.made[k]! / raw[j]!.clear[k]!; if (y >= 0 && !(good[j]! < least)) p.push(y); });
       if (mine && w.length) { one++; if (w.length >= 3) three++; }
       // Of two neighbours the better one counts: a fault can only pull a system down.
       if (w.length) weather[k] = w.length >= 3 ? median(w) : Math.max(...w);
+      if (p.length) peers[k] = p.length >= 3 ? median(p) : Math.max(...p);
     }
     const basis: Basis = three > both / 2 ? "many" : one > both / 2 ? "two" : "alone";
-    const track: Track = { unit, basis, near: list.filter((_, at) => heard[at]! > 0), from, to, ...raw[i]!, weather, expected: new Float64Array(n).fill(NaN), starts: [], relearn: [], ready: Infinity, level: NaN, scatter: 0.25 };
+    const track: Track = { unit, basis, near: list.filter((_, at) => heard[at]! > 0), from, to, ...raw[i]!, weather, peers, expected: new Float64Array(n).fill(NaN), starts: [], relearn: [], ready: Infinity, level: NaN, scatter: 0.25 };
     return judge(track);
   });
 }

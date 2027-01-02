@@ -50,12 +50,13 @@ We tested it on the public records of 928 home systems. They were set aside by a
 
 | | SolarSag | Year-ago rule, under 60% | Under 80% |
 |---|---|---|---|
-| Flags on untouched records, for 100 systems in a year | 19 | 14 | 108 |
+| Flags on untouched records, for 100 systems in a year | 22 (19 without the comparison by size) | 14 | 108 |
 | Finds a third of the array out | 99% | 83% | 100% |
 | Finds 20% of the array out | 89% | 29% | 99% |
 | Finds 10% of the array out | 22% | 11% | 78% |
 | Finds new shade that takes 20% of direct sun | 68% | 14% | 93% |
 
+- **A roof that was weak from its first day** is compared with its size and its neighbors. With three neighbors or more, a roof at half was flagged in 73% and asked about in 16%. At 70% it was flagged in 6% and asked about in 60%. This needs the right panel size. These records had been read before, so it is not a blind test.
 - **It misses most small losses.** Four of five losses of 10% stay hidden, and so does most slow ageing.
 - **Most flags on real records were short.** Two of three came from November to March, and three of four of those were gone within four weeks. That looks like snow, but nobody wrote the cause down. The product says so and suggests to wait.
 - The first guess at the reason was right in 100% of full stops, 71 to 87% of clear array losses, and 10 to 21% of slow slides of the small kind.

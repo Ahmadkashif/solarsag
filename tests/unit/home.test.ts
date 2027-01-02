@@ -10,7 +10,7 @@ afterEach(() => { vi.useRealTimers(); });
 const at = "src/app/sample.json";
 /** The home page draws the sample fleet. This keeps the saved picture equal to what the product says. WRITE=1 saves it anew. */
 test("the fleet on the home page is the sample fleet", () => {
-  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-06-15T15:00:00Z") });
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-06-15T15:00:00Z") });
   db().prepare("insert into organization (id, name, slug, createdAt) values ('home', 'Home', 'home', ?)").run(new Date().toISOString());
   const ws = { id: "home", data: scoped("home") }; seedSample(ws);
   const f = fleet(ws), s = f.stands.find((x) => x.site.name.startsWith("Delacroix"))!, c = claimFacts(s, f.tracks, "Three Ladders Solar", null);
